@@ -1,0 +1,108 @@
+version: '3.8'
+
+services:
+  # ==============================
+  # 1. PostgreSQL (Primary/Replica)
+  # ==============================
+  postgres-primary:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: shortener
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data_primary:/var/lib/postgresql/data
+      - ./infra/postgres/init-primary.sql:/docker-entrypoint-initdb.d/00-init-primary.sql
+      - ./url-shortener/supabase/migrations/20260223153905_init_schema.sql:/docker-entrypoint-initdb.d/01-init_schema.sql
+      - ./url-shortener/supabase/migrations/20260223154500_analytics_schema.sql:/docker-entrypoint-initdb.d/02-analytics_schema.sql
+
+  postgres-replica:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      PGUSER: repl_user
+      PGPASSWORD: repl_password
+    ports:
+      - "5433:5432"
+    depends_on:
+      - postgres-primary
+    volumes:
+      - postgres_data_replica:/var/lib/postgresql/data
+    command: >
+      bash -c " until pg_isready -h postgres-primary -p 5432 -U user; do
+        echo 'Waiting for primary...';
+        sleep 2;
+      done; if [ ! -s /var/lib/postgresql/data/PG_VERSION ]; then
+        echo 'Starting base backup from primary...';
+        pg_basebackup -h postgres-primary -D /var/lib/postgresql/data -U repl_user -vP -W;
+      fi; echo 'Starting PostgreSQL Replica...'; docker-entrypoint.sh postgres -c hot_standby=on "
+
+  # ==============================
+  # 2. Redis (Cache/Rate Limit)
+  # ==============================
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    # Enable LRU Eviction for cache-aside design
+    command: redis-server --maxmemory 100mb --maxmemory-policy allkeys-lru
+
+  # ==============================
+  # 3. Application Services
+  # ==============================
+  api:
+    build:
+      context: ./url-shortener
+      dockerfile: Dockerfile.api
+    environment:
+      - DATABASE_URL=postgresql://user:password@postgres-primary:5432/shortener
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - postgres-primary
+      - redis
+    ports:
+      - "8080:8080" # Temporary for local debug
+
+  redirect:
+    build:
+      context: ./url-shortener
+      dockerfile: Dockerfile.redirect
+    environment:
+      # Read Replicas take the load for Redirect 
+      - DATABASE_URL=postgresql://user:password@postgres-replica:5432/shortener
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - postgres-replica
+      - redis
+    ports:
+      - "8081:8081" # Temporary for local debug
+
+  web:
+    build:
+      context: ./url-shortener-web
+      dockerfile: Dockerfile
+    depends_on:
+      - api
+    ports:
+      - "3000:3000"
+
+  # ==============================
+  # 4. Nginx API Gateway
+  # ==============================
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "8082:80"
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf
+    depends_on:
+      - api
+      - redirect
+      - web
+
+volumes:
+  postgres_data_primary:
+  postgres_data_replica:

@@ -65,3 +65,21 @@ logs/
 # ----------------------------
 coverage/
 tmp/
+
+# ----------------------------
+# Infrastructure Data & Keys
+# ----------------------------
+infra/postgres/data/
+infra/redis/data/
+*.pem
+*.key
+*.cert
+*.cert.pem
+
+# ----------------------------
+# Next.js Specific Env
+# ----------------------------
+url-shortener-web/.env.local
+url-shortener-web/.env.development.local
+url-shortener-web/.env.test.local
+url-shortener-web/.env.production.local

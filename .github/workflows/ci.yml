@@ -1,0 +1,99 @@
+name: LinkForge CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  backend-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./url-shortener
+    
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: shortener
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+          
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v4
+      with:
+        go-version: '1.21'
+        cache-dependency-path: ./url-shortener/go.sum
+
+    - name: Run Tests
+      run: go test -v -race ./...
+      env:
+        DATABASE_URL: postgresql://user:password@localhost:5432/shortener?sslmode=disable
+        REDIS_URL: redis://localhost:6379/0
+
+    - name: Run Linter
+      uses: golangci/golangci-lint-action@v3
+      with:
+        version: latest
+        working-directory: ./url-shortener
+
+  frontend-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./url-shortener-web
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        cache: 'npm'
+        cache-dependency-path: ./url-shortener-web/package-lock.json
+
+    - name: Install Dependencies
+      run: npm ci
+
+    - name: Build Next.js
+      run: npm run build
+      
+  docker-build:
+    needs: [backend-test, frontend-test]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Build API Image
+      run: docker build -t linkforge/api:latest -f ./url-shortener/Dockerfile.api ./url-shortener
+      
+    - name: Build Redirect Image
+      run: docker build -t linkforge/redirect:latest -f ./url-shortener/Dockerfile.redirect ./url-shortener
+      
+    - name: Build Frontend Image
+      run: docker build -t linkforge/web:latest -f ./url-shortener-web/Dockerfile ./url-shortener-web

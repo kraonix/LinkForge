@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/sirupsen/logrus"
 )
 
 type APIHandler struct {
@@ -35,7 +36,8 @@ func (h *APIHandler) Register(c *gin.Context) {
 
 	user, err := h.authService.Register(c.Request.Context(), req.Email, req.Password)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create user"})
+		logrus.Errorf("Registration failed for %s: %v", req.Email, err)
+		c.JSON(http.StatusConflict, gin.H{"error": "Email already in use or registration failed"})
 		return
 	}
 

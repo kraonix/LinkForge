@@ -1,0 +1,33 @@
+# Build stage
+FROM golang:alpine AS builder
+
+WORKDIR /app
+
+# Copy go mod and sum files
+COPY go.mod go.sum ./
+
+# Download all dependencies
+RUN go mod download
+
+# Copy the source code
+COPY . .
+
+# Build the Management API binary
+RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o api ./cmd/api/main.go
+
+# Final stage
+FROM alpine:latest
+
+WORKDIR /app
+
+# Add bash and ca-certificates
+RUN apk --no-cache add ca-certificates bash
+
+# Copy the pre-built binary file from the previous stage
+COPY --from=builder /app/api .
+
+# Expose port (default 8080)
+EXPOSE 8080
+
+# Command to run the executable
+CMD ["./api"]

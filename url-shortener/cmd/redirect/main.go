@@ -2,14 +2,15 @@ package main
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"os"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
+	"github.com/sirupsen/logrus"
 
 	"url-shortener/internal/handler"
 	"url-shortener/internal/repository/postgres"
@@ -19,6 +20,10 @@ import (
 )
 
 func main() {
+	// 0. Setup Structured Logger
+	logrus.SetFormatter(&logrus.JSONFormatter{})
+	logrus.Info("Bootstrapping Redirect API...")
+
 	// 1. Setup Database Connection
 	dbURL := "postgresql://postgres:postgres@localhost:54322/postgres" // Supabase local DB
 	if dbEnv := os.Getenv("DATABASE_URL"); dbEnv != "" {
@@ -28,7 +33,7 @@ func main() {
 	ctx := context.Background()
 	dbPool, err := pgxpool.New(ctx, dbURL)
 	if err != nil {
-		log.Fatalf("Unable to connect to database: %v\n", err)
+		logrus.Fatalf("Unable to connect to database: %v", err)
 	}
 	defer dbPool.Close()
 
@@ -42,7 +47,7 @@ func main() {
 	}
 	opts, err := redis.ParseURL(redisURL)
 	if err != nil {
-		log.Fatalf("Unable to parse Redis URL: %v\n", err)
+		logrus.Fatalf("Unable to parse Redis URL: %v", err)
 	}
 	rdb := redis.NewClient(opts)
 	cacheRepo := redisRepo.NewCacheRepository(rdb)
@@ -58,13 +63,14 @@ func main() {
 
 	// 3. Setup Router
 	r := gin.Default()
+	r.GET("/metrics", gin.WrapH(promhttp.Handler()))
 	r.GET("/:hash", redirectHandler.Redirect)
 
 	// 4. Start Server and Worker
 	go clickWorker.Start(ctx)
 
-	log.Println("Starting Redirect Service on :8081")
+	logrus.WithFields(logrus.Fields{"port": 8081}).Info("Starting Redirect Service Server")
 	if err := http.ListenAndServe(":8081", r); err != nil {
-		log.Fatalf("Server failed: %v", err)
+		logrus.Fatalf("Server failed: %v", err)
 	}
 }

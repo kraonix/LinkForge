@@ -56,9 +56,10 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 
 	// Generate JWT
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"sub":  user.ID.String(),
-		"exp":  time.Now().Add(time.Hour * 24 * 7).Unix(),
-		"tier": user.Tier,
+		"sub":   user.ID.String(),
+		"email": user.Email,
+		"exp":   time.Now().Add(time.Hour * 24 * 7).Unix(),
+		"tier":  user.Tier,
 	})
 
 	return token.SignedString([]byte(s.jwtSecret))

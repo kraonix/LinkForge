@@ -2,14 +2,15 @@ package main
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"os"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
+	"github.com/sirupsen/logrus"
 
 	"url-shortener/internal/handler"
 	"url-shortener/internal/repository/postgres"
@@ -19,6 +20,10 @@ import (
 )
 
 func main() {
+	// 0. Setup Structured Logger
+	logrus.SetFormatter(&logrus.JSONFormatter{})
+	logrus.Info("Bootstrapping Management API...")
+
 	// 1. Setup Database Connection
 	// Default postgres local URL for Supabase local dev:
 	dbURL := "postgresql://postgres:postgres@localhost:54322/postgres"
@@ -29,7 +34,7 @@ func main() {
 	ctx := context.Background()
 	dbPool, err := pgxpool.New(ctx, dbURL)
 	if err != nil {
-		log.Fatalf("Unable to connect to database: %v\n", err)
+		logrus.Fatalf("Unable to connect to database: %v", err)
 	}
 	defer dbPool.Close()
 
@@ -44,7 +49,7 @@ func main() {
 	}
 	opts, err := redis.ParseURL(redisURL)
 	if err != nil {
-		log.Fatalf("Unable to parse Redis URL: %v\n", err)
+		logrus.Fatalf("Unable to parse Redis URL: %v", err)
 	}
 	rdb := redis.NewClient(opts)
 	cacheRepo := redisRepo.NewCacheRepository(rdb)
@@ -52,7 +57,7 @@ func main() {
 	// 3. Initialize Core Utilities
 	sfGen, err := snowflake.New(1) // Node ID 1
 	if err != nil {
-		log.Fatalf("Failed to initialize Snowflake generator: %v\n", err)
+		logrus.Fatalf("Failed to initialize Snowflake generator: %v", err)
 	}
 
 	// 4. Initialize Services
@@ -66,6 +71,10 @@ func main() {
 
 	// 6. Setup Router
 	r := gin.Default()
+	r.Use(handler.CORSMiddleware())
+
+	// Expose Prometheus Metrics Configured by Default
+	r.GET("/metrics", gin.WrapH(promhttp.Handler()))
 
 	// Generic IP Rate Limiter (5 requests per minute) for Auth endpoints
 	authLimiter := handler.RateLimitMiddleware(rdb, 5, time.Minute)
@@ -89,8 +98,8 @@ func main() {
 	}
 
 	// 7. Start Server
-	log.Println("Starting Management API on :8080")
+	logrus.WithFields(logrus.Fields{"port": 8080}).Info("Starting Management API Server")
 	if err := http.ListenAndServe(":8080", r); err != nil {
-		log.Fatalf("Server failed: %v", err)
+		logrus.Fatalf("Server failed: %v", err)
 	}
 }

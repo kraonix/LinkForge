@@ -1,40 +1,55 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Globe2, MousePointerClick, CalendarDays } from "lucide-react";
+import { ArrowLeft, Globe2, MousePointerClick, CalendarDays, Loader2, AlertCircle } from "lucide-react";
 import {
     LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
     BarChart, Bar, Cell
 } from 'recharts';
-
-// Mock Data for UI Designing
-const MOCK_STATS = {
-    total_clicks: 1248,
-    by_country: {
-        "US": 450,
-        "UK": 230,
-        "IN": 310,
-        "Unknown": 258
-    },
-    by_date: {
-        "2026-02-21": 150,
-        "2026-02-22": 420,
-        "2026-02-23": 678
-    }
-};
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
 
 const COLORS = ['#3b82f6', '#8b5cf6', '#06b6d4', '#10b981', '#f59e0b'];
 
 export default function AnalyticsDashboard({ params }: { params: { hash: string } }) {
     const hash = params.hash;
 
+    const { data: stats, isLoading, error } = useQuery({
+        queryKey: ['analytics', hash],
+        queryFn: () => api.get(`/urls/${hash}/analytics`)
+    });
+
+    if (isLoading) {
+        return (
+            <div className="min-h-screen flex items-center justify-center p-6 text-slate-400">
+                <Loader2 className="w-8 h-8 animate-spin text-blue-500 mr-3" />
+                Loading analytics...
+            </div>
+        );
+    }
+
+    if (error || !stats) {
+        return (
+            <div className="min-h-screen flex items-center justify-center p-6">
+                <div className="glass-card p-8 rounded-2xl flex flex-col items-center text-center max-w-sm">
+                    <AlertCircle className="w-12 h-12 text-red-400 mb-4" />
+                    <h2 className="text-xl font-bold text-white mb-2">Failed to load</h2>
+                    <p className="text-slate-400 mb-6">We couldn&apos;t fetch the analytics for this URL. Are you sure you own it?</p>
+                    <Link href="/dashboard" className="px-6 py-2 bg-slate-800 hover:bg-slate-700 text-white font-medium rounded-lg transition-colors">
+                        Return to Dashboard
+                    </Link>
+                </div>
+            </div>
+        );
+    }
+
     // Transform data for Recharts
-    const timeSeriesData = Object.entries(MOCK_STATS.by_date).map(([date, clicks]) => ({
+    const timeSeriesData = Object.entries(stats.by_date || {}).map(([date, clicks]) => ({
         date: new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
         clicks
     }));
 
-    const geographicData = Object.entries(MOCK_STATS.by_country)
+    const geographicData = (Object.entries(stats.by_country || {}) as [string, number][])
         .sort(([, a], [, b]) => b - a)
         .map(([country, clicks]) => ({
             name: country,
@@ -69,7 +84,7 @@ export default function AnalyticsDashboard({ params }: { params: { hash: string 
                         <div className="flex items-center justify-between">
                             <div>
                                 <p className="text-sm font-medium text-slate-400 mb-1">Total Clicks</p>
-                                <h3 className="text-4xl font-bold text-white tracking-tight">{MOCK_STATS.total_clicks.toLocaleString()}</h3>
+                                <h3 className="text-4xl font-bold text-white tracking-tight">{(stats.total_clicks || 0).toLocaleString()}</h3>
                             </div>
                             <div className="p-4 bg-blue-500/10 rounded-xl text-blue-400">
                                 <MousePointerClick className="w-8 h-8" />
@@ -82,7 +97,7 @@ export default function AnalyticsDashboard({ params }: { params: { hash: string 
                         <div className="flex items-center justify-between">
                             <div>
                                 <p className="text-sm font-medium text-slate-400 mb-1">Unique Countries</p>
-                                <h3 className="text-4xl font-bold text-white tracking-tight">{Object.keys(MOCK_STATS.by_country).length}</h3>
+                                <h3 className="text-4xl font-bold text-white tracking-tight">{Object.keys(stats.by_country || {}).length}</h3>
                             </div>
                             <div className="p-4 bg-violet-500/10 rounded-xl text-violet-400">
                                 <Globe2 className="w-8 h-8" />
@@ -95,7 +110,7 @@ export default function AnalyticsDashboard({ params }: { params: { hash: string 
                         <div className="flex items-center justify-between">
                             <div>
                                 <p className="text-sm font-medium text-slate-400 mb-1">Active Days</p>
-                                <h3 className="text-4xl font-bold text-white tracking-tight">{Object.keys(MOCK_STATS.by_date).length}</h3>
+                                <h3 className="text-4xl font-bold text-white tracking-tight">{Object.keys(stats.by_date || {}).length}</h3>
                             </div>
                             <div className="p-4 bg-emerald-500/10 rounded-xl text-emerald-400">
                                 <CalendarDays className="w-8 h-8" />
